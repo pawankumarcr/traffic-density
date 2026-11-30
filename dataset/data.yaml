@@ -1,0 +1,13 @@
+
+train: train/images
+val: valid/images
+test: test/images
+
+nc: 5
+
+names:
+  0: 2-Wheeler
+  1: 3-Wheeler (Auto)
+  2: Car/Van/Jeep
+  3: Buses 2-Axle
+  4: Other vehicles

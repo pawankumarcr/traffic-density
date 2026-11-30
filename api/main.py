@@ -403,8 +403,8 @@ def admin_users_report(user=Depends(get_current_user)):
             SELECT u.id, u.username, u.email, u.created_at, u.is_admin,
                    v.id AS video_id, v.filename, v.upload_date, v.status, v.job_id
             FROM users u
-            LEFT JOIN videos v ON v.user_id = u.id
-            ORDER BY u.id ASC, v.upload_date DESC NULLS LAST
+            FULL OUTER JOIN videos v ON v.user_id = u.id
+            ORDER BY u.id ASC NULLS LAST, v.upload_date DESC NULLS LAST
             """
         )
         rows = cursor.fetchall()
@@ -416,13 +416,14 @@ def admin_users_report(user=Depends(get_current_user)):
 
         for row in rows:
             uid, username, email, created_at, is_admin, vid, filename, upload_date, status, job_id = row
-            if uid not in users_map:
-                users_map[uid] = {
-                    "id": uid,
-                    "username": username or email,
-                    "email": email,
+            map_key = uid if uid is not None else "unassigned"
+            if map_key not in users_map:
+                users_map[map_key] = {
+                    "id": uid if uid is not None else "—",
+                    "username": username or email or "Unassigned",
+                    "email": email or "—",
                     "created_at": created_at.isoformat() if created_at else None,
-                    "is_admin": bool(is_admin),
+                    "is_admin": bool(is_admin) if is_admin is not None else False,
                     "videos": [],
                 }
             if vid is not None:
@@ -431,7 +432,7 @@ def admin_users_report(user=Depends(get_current_user)):
                     completed_videos += 1
                 elif status == "failed":
                     failed_videos += 1
-                users_map[uid]["videos"].append({
+                users_map[map_key]["videos"].append({
                     "video_id": vid,
                     "filename": filename,
                     "upload_date": upload_date.isoformat() if upload_date else None,
@@ -770,8 +771,8 @@ def admin_users_report(user=Depends(get_current_user)):
             SELECT u.id, u.username, u.email, u.created_at, u.is_admin,
                    v.id AS video_id, v.filename, v.upload_date, v.status, v.job_id
             FROM users u
-            LEFT JOIN videos v ON v.user_id = u.id
-            ORDER BY u.id ASC, v.upload_date DESC NULLS LAST
+            FULL OUTER JOIN videos v ON v.user_id = u.id
+            ORDER BY u.id ASC NULLS LAST, v.upload_date DESC NULLS LAST
             """
         )
         rows = cursor.fetchall()
@@ -783,13 +784,14 @@ def admin_users_report(user=Depends(get_current_user)):
 
         for row in rows:
             uid, username, email, created_at, is_admin, vid, filename, upload_date, status, job_id = row
-            if uid not in users_map:
-                users_map[uid] = {
-                    "id": uid,
-                    "username": username or email,
-                    "email": email,
+            map_key = uid if uid is not None else "unassigned"
+            if map_key not in users_map:
+                users_map[map_key] = {
+                    "id": uid if uid is not None else "—",
+                    "username": username or email or "Unassigned",
+                    "email": email or "—",
                     "created_at": created_at.isoformat() if created_at else None,
-                    "is_admin": bool(is_admin),
+                    "is_admin": bool(is_admin) if is_admin is not None else False,
                     "videos": [],
                 }
             if vid is not None:
@@ -798,7 +800,7 @@ def admin_users_report(user=Depends(get_current_user)):
                     completed_videos += 1
                 elif status == "failed":
                     failed_videos += 1
-                users_map[uid]["videos"].append({
+                users_map[map_key]["videos"].append({
                     "video_id": vid,
                     "filename": filename,
                     "upload_date": upload_date.isoformat() if upload_date else None,
@@ -984,8 +986,14 @@ def run_processing(job_id, input_path, output_path):
 @app.post("/upload")
 async def upload_video(
     background_tasks: BackgroundTasks,
-    file: UploadFile = File(...)
+    file: UploadFile = File(...),
+    authorization: Optional[str] = Header(default=None),
 ):
+    uploader_id = None
+    if authorization and authorization.lower().startswith("bearer "):
+        token_user = _decode_access_token(authorization.split(None, 1)[1].strip())
+        if token_user and str(token_user.get("sub", "")).isdigit():
+            uploader_id = int(token_user["sub"])
     extension = os.path.splitext(file.filename or "")[1].lower()
 
     if extension not in ALLOWED_EXTENSIONS:
@@ -1056,10 +1064,10 @@ async def upload_video(
 
         cursor.execute(
             """
-            INSERT INTO videos (job_id, filename, file_path, status, result_path)
-            VALUES (%s, %s, %s, %s, %s)
+            INSERT INTO videos (job_id, user_id, filename, file_path, status, result_path)
+            VALUES (%s, %s, %s, %s, %s, %s)
             """,
-            (job_id, file.filename, input_path, "queued", None)
+            (job_id, uploader_id, file.filename, input_path, "queued", None)
         )
 
         conn.commit()

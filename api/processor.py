@@ -1,4 +1,4 @@
-﻿
+
 import os
 import cv2
 import numpy as np
@@ -13,7 +13,7 @@ from ultralytics import YOLO
 
 MODEL_PATH = (
     "/mnt/c/vandalurv/dataset/runs/detect/"
-    "train/weights/best.pt"
+    "train_corrected/weights/best.onnx"
 )
 
 DEVICE = 0 if torch.cuda.is_available() else "cpu"
@@ -54,8 +54,40 @@ def get_density_label(count):
     else:
         return "HIGH (CONGESTED)", (0, 0, 255)
 
+def extract_video_clock_time(video_path):
+    """Read burned-in CCTV clock time (HH:MM:SS) from the first frame using RapidOCR."""
+    try:
+        import re
+        from rapidocr_onnxruntime import RapidOCR
+
+        cap = cv2.VideoCapture(video_path)
+        ok, frame = cap.read()
+        cap.release()
+        if not ok or frame is None:
+            return None
+
+        h, w = frame.shape[:2]
+        top_strip = frame[: max(1, int(h * 0.2)), :]
+        ocr = RapidOCR()
+        result, _ = ocr(top_strip)
+        if not result:
+            return None
+
+        text = " ".join(item[1] for item in result if len(item) > 1)
+        match = re.search(r"([01]?\d|2[0-3]):([0-5]\d):([0-5]\d)", text)
+        if match:
+            return f"{int(match.group(1)):02d}:{match.group(2)}:{match.group(3)}"
+        match_hm = re.search(r"([01]?\d|2[0-3]):([0-5]\d)", text)
+        if match_hm:
+            return f"{int(match_hm.group(1)):02d}:{match_hm.group(2)}:00"
+    except Exception as e:
+        print("OCR clock time extraction failed:", e)
+    return None
+
+
 def process_video(input_path, output_path, progress_callback=None):
 
+    footage_start_time = extract_video_clock_time(input_path)
     yolo = load_model()
 
     cap = cv2.VideoCapture(input_path)
@@ -579,6 +611,7 @@ def process_video(input_path, output_path, progress_callback=None):
                         "processed_frames": frame_count,
                         "total_frames": total_frames,
                         "graph_data": graph_data.copy(),
+                        "footage_start_time": footage_start_time,
                     }
                 )
 
@@ -592,6 +625,7 @@ def process_video(input_path, output_path, progress_callback=None):
                     "processed_frames": frame_count,
                     "total_frames": total_frames,
                     "graph_data": graph_data.copy(),
+                    "footage_start_time": footage_start_time,
                 }
             )
 
@@ -635,4 +669,5 @@ def process_video(input_path, output_path, progress_callback=None):
         "total_vehicles": sum(class_counts.values()),
         "output_path": output_path,
         "graph_data": graph_data,
+        "footage_start_time": footage_start_time,
     }

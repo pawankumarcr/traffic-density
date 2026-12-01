@@ -24,7 +24,7 @@ import {
   Tooltip,
 } from "recharts";
 
-const API_URL = "http://127.0.0.1:8002";
+const API_URL = (import.meta.env.VITE_API_URL || "http://127.0.0.1:8002").replace(/\/+$/, "");
 
 function authHeaders() {
   const token = localStorage.getItem("traffic_access_token");

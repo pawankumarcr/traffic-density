@@ -13,7 +13,7 @@
     "@tailwindcss/vite": "^4.3.5",
     "axios": "^1.21.1",
     "clsx": "^2.1.1",
-    "lucide-react": "^1.78.0",
+    "lucide-react": "^1.79.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "recharts": "^3.11.1",

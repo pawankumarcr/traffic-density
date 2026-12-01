@@ -12,9 +12,9 @@ import subprocess
 from io import BytesIO
 
 from db import get_db_connection
-from fastapi import FastAPI, UploadFile, File, HTTPException, BackgroundTasks, Depends, Header
+from fastapi import FastAPI, UploadFile, File, HTTPException, BackgroundTasks, Depends, Header, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import FileResponse, StreamingResponse, JSONResponse
 from openpyxl import Workbook
 
 from psycopg2 import IntegrityError, sql
@@ -38,10 +38,19 @@ CORS_ORIGINS = [
 app.add_middleware(
     CORSMiddleware,
     allow_origins=CORS_ORIGINS,
+    allow_origin_regex=r"https://.*\.vercel\.app",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.exception_handler(Exception)
+async def unhandled_exception_handler(request: Request, exc: Exception):
+    return JSONResponse(
+        status_code=500,
+        content={"detail": f"Server error: {str(exc)}"},
+    )
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 UPLOAD_DIR = os.path.join(BASE_DIR, "uploads")
@@ -81,6 +90,39 @@ def _users_schema(cursor):
         }
         for row in rows
     }
+
+    if not columns:
+        cursor.execute(
+            """
+            CREATE TABLE IF NOT EXISTS public.users (
+                id SERIAL PRIMARY KEY,
+                username VARCHAR(100),
+                email VARCHAR(254) UNIQUE NOT NULL,
+                password_hash TEXT NOT NULL,
+                is_admin BOOLEAN NOT NULL DEFAULT FALSE,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            )
+            """
+        )
+        cursor.connection.commit()
+        cursor.execute(
+            """
+            SELECT column_name, data_type, is_nullable, column_default
+            FROM information_schema.columns
+            WHERE table_schema = current_schema() AND table_name = 'users'
+            ORDER BY ordinal_position
+            """
+        )
+        rows = cursor.fetchall()
+        columns = {
+            row[0].lower(): {
+                "name": row[0],
+                "type": row[1],
+                "nullable": row[2] == "YES",
+                "default": row[3],
+            }
+            for row in rows
+        }
 
     if not columns:
         raise HTTPException(
@@ -410,7 +452,7 @@ def admin_users_report(user=Depends(get_current_user)):
             SELECT u.id, u.username, u.email, u.created_at, u.is_admin,
                    v.id AS video_id, v.filename, v.upload_date, v.status, v.job_id
             FROM users u
-            FULL OUTER JOIN videos v ON v.user_id = u.id
+            FULL OUTER JOIN videos v ON v.user_id::text = u.id::text
             ORDER BY u.id ASC NULLS LAST, v.upload_date DESC NULLS LAST
             """
         )
@@ -473,7 +515,7 @@ def admin_report_excel(user=Depends(get_current_user)):
             SELECT u.id, u.username, u.email, u.created_at,
                    COUNT(v.id) AS video_count
             FROM users u
-            LEFT JOIN videos v ON v.user_id = u.id
+            LEFT JOIN videos v ON v.user_id::text = u.id::text
             GROUP BY u.id, u.username, u.email, u.created_at
             ORDER BY u.id ASC
             """
@@ -484,7 +526,7 @@ def admin_report_excel(user=Depends(get_current_user)):
             """
             SELECT u.id, u.username, v.filename, v.upload_date, v.status, v.job_id
             FROM videos v
-            LEFT JOIN users u ON v.user_id = u.id
+            LEFT JOIN users u ON v.user_id::text = u.id::text
             ORDER BY v.upload_date DESC NULLS LAST
             """
         )
@@ -778,7 +820,7 @@ def admin_users_report(user=Depends(get_current_user)):
             SELECT u.id, u.username, u.email, u.created_at, u.is_admin,
                    v.id AS video_id, v.filename, v.upload_date, v.status, v.job_id
             FROM users u
-            FULL OUTER JOIN videos v ON v.user_id = u.id
+            FULL OUTER JOIN videos v ON v.user_id::text = u.id::text
             ORDER BY u.id ASC NULLS LAST, v.upload_date DESC NULLS LAST
             """
         )
@@ -841,7 +883,7 @@ def admin_report_excel(user=Depends(get_current_user)):
             SELECT u.id, u.username, u.email, u.created_at,
                    COUNT(v.id) AS video_count
             FROM users u
-            LEFT JOIN videos v ON v.user_id = u.id
+            LEFT JOIN videos v ON v.user_id::text = u.id::text
             GROUP BY u.id, u.username, u.email, u.created_at
             ORDER BY u.id ASC
             """
@@ -852,7 +894,7 @@ def admin_report_excel(user=Depends(get_current_user)):
             """
             SELECT u.id, u.username, v.filename, v.upload_date, v.status, v.job_id
             FROM videos v
-            LEFT JOIN users u ON v.user_id = u.id
+            LEFT JOIN users u ON v.user_id::text = u.id::text
             ORDER BY v.upload_date DESC NULLS LAST
             """
         )
@@ -1071,10 +1113,21 @@ async def upload_video(
 
         cursor.execute(
             """
+            SELECT data_type FROM information_schema.columns
+            WHERE table_schema = current_schema() AND table_name = 'videos' AND column_name = 'user_id'
+            """
+        )
+        uid_col = cursor.fetchone()
+        safe_uploader_id = uploader_id
+        if uid_col and uid_col[0] == "uuid" and isinstance(uploader_id, int):
+            safe_uploader_id = None
+
+        cursor.execute(
+            """
             INSERT INTO videos (job_id, user_id, filename, file_path, status, result_path)
             VALUES (%s, %s, %s, %s, %s, %s)
             """,
-            (job_id, uploader_id, file.filename, input_path, "queued", None)
+            (job_id, safe_uploader_id, file.filename, input_path, "queued", None)
         )
 
         conn.commit()

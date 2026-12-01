@@ -47,9 +47,20 @@ app.add_middleware(
 
 @app.exception_handler(Exception)
 async def unhandled_exception_handler(request: Request, exc: Exception):
+    origin = request.headers.get("origin", "")
+    headers = {}
+    if origin and (
+        origin in CORS_ORIGINS
+        or re.fullmatch(r"https://.*\.vercel\.app", origin)
+    ):
+        headers = {
+            "Access-Control-Allow-Origin": origin,
+            "Access-Control-Allow-Credentials": "true",
+        }
     return JSONResponse(
         status_code=500,
         content={"detail": f"Server error: {str(exc)}"},
+        headers=headers,
     )
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))

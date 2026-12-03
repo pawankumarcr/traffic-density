@@ -1,0 +1,10 @@
+api/
+dataset/
+*.pt
+*.pth
+*.onnx
+*.mp4
+*.avi
+*.mov
+*.py
+requirements.txt

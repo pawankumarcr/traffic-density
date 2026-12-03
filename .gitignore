@@ -1,0 +1,24 @@
+# Exclude all images and videos
+*.mp4
+*.avi
+*.mov
+*.mkv
+*.webm
+*.flv
+*.wmv
+*.m4v
+*.jpg
+*.jpeg
+*.png
+*.gif
+*.bmp
+*.webp
+*.tiff
+*.tif
+*.svg
+__pycache__/
+*.pyc
+node_modules
+.env
+dataset/.env
+

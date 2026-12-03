@@ -1,0 +1,24 @@
+# Python
+__pycache__/
+*.pyc
+venv/
+yolo-env/
+.env
+
+# Model weights
+*.pt
+*.onnx
+
+# Uploaded and processed videos
+api/uploads/
+api/outputs/
+*.mp4
+*.avi
+*.mov
+
+# Training runs
+runs/
+dataset/runs/
+
+# Cache
+.cache/

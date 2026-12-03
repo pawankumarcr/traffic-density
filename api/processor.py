@@ -11,9 +11,17 @@ from ultralytics import YOLO
 
 
 
-MODEL_PATH = (
-    "/mnt/c/vandalurv/dataset/runs/detect/"
-    "train_corrected/weights/best.onnx"
+MODEL_PATH = os.environ.get(
+    "MODEL_PATH",
+    os.path.join(
+        os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+        "dataset",
+        "runs",
+        "detect",
+        "train_corrected",
+        "weights",
+        "best.onnx",
+    ),
 )
 
 DEVICE = 0 if torch.cuda.is_available() else "cpu"
